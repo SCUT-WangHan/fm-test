@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FM Pro 战术分析系统</title>
+    <!-- 引入 React 和 ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- 引入 Babel 用于浏览器内编译 JSX -->
+    <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- 引入 Tailwind CSS 用于快速样式 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Noto+Sans+SC:wght@400;500;700;900&display=swap');
+        
+        body {
+            font-family: 'Noto Sans SC', sans-serif;
+            background-color: #020617; /* bg-slate-950 */
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+
+        .font-mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* 动画设定 */
+        @keyframes fadeIn {
+            from { opacity: 0; filter: blur(2px); transform: translateY(10px); }
+            to { opacity: 1; filter: blur(0); transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* 背景网格 */
+        .bg-grid {
+            background-image: linear-gradient(#334155 1px, transparent 1px), linear-gradient(90deg, #334155 1px, transparent 1px);
+            background-size: 40px 40px;
+        }
+
+        /* 隐藏滚动条但保留功能 */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155; 
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569; 
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState } = React;
+
+        // --- 核心数据配置 ---
+        const QUESTIONS = [
+          {
+            id: 1, text: "比赛第70分钟，球队1-0领先，对手控球率达65%且攻势凶猛，你的调整是？",
+            options: [
+              { text: "换下前锋，增加一名中卫或防守型后腰，防线彻底回撤至本方三十米区域，切断空间。", deltas: { PD: -1, SF: 1, HL: -2, DE: 0 } },
+              { text: "换上速度极快的边锋，前场保留突击手，指示后场得球后第一时间送出纵深长传打身后。", deltas: { PD: -2, SF: -1, HL: -1, DE: 0 } },
+              { text: "换上技术细腻的中场，要求球队在后场进行耐心的短传倒脚，通过控制球权来消耗比赛时间。", deltas: { PD: 2, SF: 0, HL: 1, DE: 1 } },
+              { text: "不改变阵型，但要求锋线球员大幅增加逼抢强度，试图将对手进攻扼杀在他们半场。", deltas: { PD: 0, SF: 0, HL: 2, DE: -1 } }
+            ]
+          },
+          {
+            id: 2, text: "你如何看待边后卫（Full-backs/Wing-backs）在阵地战进攻中的跑位？",
+            options: [
+              { text: "内收到后腰位置（Inverted Wing-back），增加中场人数优势以防范反击并控制球权。", deltas: { PD: 2, SF: 2, HL: 0, DE: 1 } },
+              { text: "大幅度套边插上（Overlap），提供进攻宽度，为边锋内切拉开空间，频繁送出传中。", deltas: { PD: 0, SF: 0, HL: 1, DE: 0 } },
+              { text: "根据场上形势和持球人位置自行判断，可以套边也可以内收，赋予极高的战术自由度。", deltas: { PD: 1, SF: -2, HL: 0, DE: -1 } },
+              { text: "优先保持防守位置，只有在绝对安全的转换进攻中才允许插上，避免身后暴露巨大空当。", deltas: { PD: -1, SF: 1, HL: -1, DE: 0 } }
+            ]
+          },
+          {
+            id: 3, text: "面对一支采用5-3-2密集防守（大巴）的弱旅，你的破局思路是？",
+            options: [
+              { text: "耐心在外围传导，利用边锋的局部爆破或中场在中路的快速撞墙配合寻找肋部空当。", deltas: { PD: 2, SF: 1, HL: 1, DE: 0 } },
+              { text: "阵型前提，中后卫压过半场，利用极高的控球率压迫对手，通过持续进攻浪潮迫使对方犯错。", deltas: { PD: 1, SF: 0, HL: 2, DE: 0 } },
+              { text: "安排高中锋首发，增加边路45度和底线传中频率，中场球员积极前插抢第二落点。", deltas: { PD: -2, SF: 1, HL: 0, DE: 1 } },
+              { text: "主动放弃部分控球权，将对手防线引诱出来制造后场空间，通过快速反击一击致命。", deltas: { PD: -1, SF: -1, HL: -2, DE: 0 } }
+            ]
+          },
+          {
+            id: 4, text: "你对前腰/10号位球员的跑动要求是？",
+            options: [
+              { text: "必须严格遵守战术板设定的肋部活动区域（Half-spaces），接应传球以维持控球结构。", deltas: { PD: 1, SF: 2, HL: 0, DE: 1 } },
+              { text: "允许他全场自由游弋（Free Roam）寻找空间，只要他能送出致命一传或完成终结。", deltas: { PD: 0, SF: -2, HL: 0, DE: -1 } },
+              { text: "作为第一道防线，必须带头进行高位压迫，如果逼抢数据不达标，立刻被换下。", deltas: { PD: 0, SF: 1, HL: 2, DE: 1 } },
+              { text: "我不需要传统的10号位。我更倾向于使用两名B2B中场或影锋来提供更直接的纵深冲击。", deltas: { PD: -2, SF: 0, HL: 0, DE: 0 } }
+            ]
+          },
+          {
+            id: 5, text: "你如何看待球员在场上的个人盘带（Dribbling）？",
+            options: [
+              { text: "极度厌恶在中场和后场进行毫无意义的盘带。传球永远比人快，球必须处于高速运转中。", deltas: { PD: 1, SF: 2, HL: 0, DE: 1 } },
+              { text: "鼓励边路进攻球员在进攻三区进行一对一爆破，但在其他区域必须严格遵守战术纪律。", deltas: { PD: -1, SF: 1, HL: 0, DE: 0 } },
+              { text: "只要能打破对方防守体系，我赋予技术出众球员极大的自由度去运用盘带天赋。", deltas: { PD: 1, SF: -2, HL: 0, DE: -1 } },
+              { text: "盘带是反击推进的重要手段。我需要具有极强带球长驱直入能力的B2B中场或突击手。", deltas: { PD: -2, SF: -1, HL: 1, DE: 0 } }
+            ]
+          },
+          {
+            id: 6, text: "对于阵型的对称性，你的看法是？",
+            options: [
+              { text: "极其强调阵型的平衡与对称（如经典的4-4-2或4-3-3），确保每个区域都有充足的覆盖。", deltas: { PD: 0, SF: 2, HL: 0, DE: 1 } },
+              { text: "经常使用不对称阵型（Asymmetric Shape），比如一侧边卫内收另一侧抱紧边线，以超载特定区域。", deltas: { PD: 2, SF: 1, HL: 0, DE: 2 } },
+              { text: "阵型只是数字，进攻时球队可以演变成任何形状，防守时再退回基本结构。", deltas: { PD: 1, SF: -2, HL: 0, DE: -1 } },
+              { text: "不拘泥于特定形状，核心思想是保证两名中卫和两名后腰的绝对防守屏障。", deltas: { PD: -1, SF: 1, HL: -1, DE: 0 } }
+            ]
+          },
+          {
+            id: 7, text: "当你的球队在前场丢失球权时，你的首选战术指令是？",
+            options: [
+              { text: "全队立刻就地展开疯狂反抢（Gegenpressing），必须在5-7秒内夺回球权，否则就战术犯规。", deltas: { PD: 1, SF: 0, HL: 2, DE: 1 } },
+              { text: "前场球员适当干扰，中后场球员迅速落位，重组紧密的防守链条，不轻易上抢暴露身后空间。", deltas: { PD: -1, SF: 1, HL: -2, DE: 0 } },
+              { text: "根据丢球区域判断，危险区域（如前场腹地）则反抢，如果在边路则保持阵型退守。", deltas: { PD: 0, SF: 2, HL: -1, DE: 1 } },
+              { text: "依赖球员的比赛阅读能力，由场上队长或核心后腰自行判断是上抢还是退守。", deltas: { PD: 0, SF: -2, HL: 0, DE: -1 } }
+            ]
+          },
+          {
+            id: 8, text: "面对对方守门员试图短传发起进攻（Build-up from the back），你的对策是？",
+            options: [
+              { text: "采用人盯人高位压迫（Man-to-Man Marking），封锁对方所有短传接应点，迫使门将开大脚失误。", deltas: { PD: 0, SF: 1, HL: 2, DE: 1 } },
+              { text: "利用前锋切断中卫之间的联系，诱导球传向边路，然后利用边线作为额外防守人进行围剿。", deltas: { PD: 1, SF: 2, HL: 1, DE: 2 } },
+              { text: "放弃前场逼抢，全队退守中场线之后（Mid-Block），保持阵型紧凑，封锁中路渗透路线。", deltas: { PD: -1, SF: 1, HL: -1, DE: 0 } },
+              { text: "前场保留1-2名速度极快的反击点，其余球员回撤极深（Low Block），专注防守反击。", deltas: { PD: -2, SF: 0, HL: -2, DE: 0 } }
+            ]
+          },
+          {
+            id: 9, text: "你对门将（Goalkeeper）的战术要求更偏向于？",
+            options: [
+              { text: "必须具备顶级的出球能力和广阔视野，作为进攻发起的第一环，经常站出禁区参与传导。", deltas: { PD: 2, SF: 1, HL: 1, DE: 0 } },
+              { text: "首要任务是扑救。面临逼抢时坚决开大脚找前场支点，绝不冒险在后场短传。", deltas: { PD: -2, SF: 1, HL: -1, DE: 0 } },
+              { text: "极强的出击扫荡能力（Sweeper Keeper），能够覆盖并保护极其靠前的高位防线身后的巨大空间。", deltas: { PD: 0, SF: 0, HL: 2, DE: 0 } },
+              { text: "门将心理素质最重要（如大赛发挥、扑点）。我更看重更衣室影响力和绝对的扑救稳定性。", deltas: { PD: 0, SF: 0, HL: 0, DE: -2 } }
+            ]
+          },
+          {
+            id: 10, text: "在防守定位球（如角球）时，你更倾向于哪种体系？",
+            options: [
+              { text: "极其严格的区域防守（Zonal Marking）。根据数据统计，将高大球员安排在最危险的落点区域。", deltas: { PD: 0, SF: 2, HL: 0, DE: 2 } },
+              { text: "纯粹的人盯人防守（Man Marking）。每个人负责盯死对位的对方球员，责任到人。", deltas: { PD: 0, SF: -1, HL: 0, DE: -1 } },
+              { text: "混合防守。几名高大中卫防守关键区域，其余球员对对方主要头球手进行人盯人贴防。", deltas: { PD: 0, SF: 1, HL: 0, DE: 1 } },
+              { text: "我要求球员在对方罚出球后凭借极高的侵略性去争抢第一点，不在意复杂的站位排布。", deltas: { PD: 0, SF: -2, HL: 0, DE: -2 } }
+            ]
+          },
+          {
+            id: 11, text: "如果你的两名主力中后卫速度极慢，你会如何调整防守策略？",
+            options: [
+              { text: "防线大幅回撤（Deep Defensive Line），坚决不给对手打身后的空间，通过压缩空间弥补速度劣势。", deltas: { PD: -1, SF: 1, HL: -2, DE: 0 } },
+              { text: "依然保持高位，但要求门将扩大出击范围，同时加强中前场丢球后的瞬间反抢断节奏。", deltas: { PD: 1, SF: 0, HL: 2, DE: 1 } },
+              { text: "将阵型改为三中卫，增加一名协防保护的拖后中卫，牺牲一名前场攻击手来换取防线稳固。", deltas: { PD: 0, SF: 2, HL: -1, DE: 1 } },
+              { text: "不改变体系，用更严厉的方式要求他们提升预判能力，利用经验而不是速度去防守。", deltas: { PD: 0, SF: -1, HL: 0, DE: -1 } }
+            ]
+          },
+          {
+            id: 12, text: "季前准备期第一周，你最看重的训练项目是？",
+            options: [
+              { text: "高强度的有氧与无氧耐力跑测试，确保所有球员体能数据达标，支撑全场高压迫。", deltas: { PD: 0, SF: 1, HL: 2, DE: 2 } },
+              { text: "战术跑位演练（Shadow Play），在无防守状态下反复演练复杂的进攻套路，形成系统记忆。", deltas: { PD: 1, SF: 2, HL: 0, DE: 1 } },
+              { text: "高频小型对抗赛（Rondo），旨在提升狭小空间内的触球精度和快速出球的直觉。", deltas: { PD: 2, SF: -1, HL: 1, DE: 0 } },
+              { text: "一对一面谈和团建活动。了解球员心理状态，建立信任纽带，打造坚不可摧的更衣室氛围。", deltas: { PD: 0, SF: 0, HL: 0, DE: -2 } }
+            ]
+          },
+          {
+            id: 13, text: "你的主力前腰拥有极高天赋，但比赛中跑动数据常年垫底，你的处理方式？",
+            options: [
+              { text: "如果高阶逼抢数据（PPDA等）不达标，立刻弃用。系统运转的精确度高于任何个人天赋。", deltas: { PD: 0, SF: 2, HL: 2, DE: 2 } },
+              { text: "安排扫荡型工兵为他“擦屁股”，只要他能稳定产出助攻和进球就忍受他。", deltas: { PD: 0, SF: -2, HL: -1, DE: -1 } },
+              { text: "尝试将其改造成“伪9号”或边置组织核心，在保证控球体系完整性的同时减少其防守压力。", deltas: { PD: 2, SF: 1, HL: 0, DE: 1 } },
+              { text: "私下情感沟通，通过激发他的责任感和对球队的荣誉感，让他主动愿意为球队多跑一步。", deltas: { PD: 0, SF: -1, HL: 0, DE: -2 } }
+            ]
+          },
+          {
+            id: 14, text: "转会窗口最后一天，数据部门推荐了一名性格孤僻的高阶数据狂魔，队长推荐了一名数据平庸的老将，你签谁？",
+            options: [
+              { text: "签下数据狂魔。强大的战术体系会消化掉他的性格缺陷，底层数据指标决定球队上限。", deltas: { PD: 0, SF: 1, HL: 0, DE: 2 } },
+              { text: "签下数据狂魔，但我相信凭借我的管理手段，能将这个刺头融入团队文化。", deltas: { PD: 0, SF: -1, HL: 0, DE: 1 } },
+              { text: "签下老将。和谐的更衣室氛围和凝聚力，比冰冷的纸面数据更能在漫长赛季带来积分。", deltas: { PD: 0, SF: 0, HL: 0, DE: -2 } },
+              { text: "放弃签约，将资金用于升级数据分析硬件或青训营，提拔完全符合我战术要求的小将。", deltas: { PD: 1, SF: 2, HL: 1, DE: 2 } }
+            ]
+          },
+          {
+            id: 15, text: "半场0-2落后，在更衣室（Team Talk）你会如何应对？",
+            options: [
+              { text: "打开战术平板，通过精准的数据图表指出防守漏人的区域，硬性修正球员下半场的站位。", deltas: { PD: 0, SF: 2, HL: 0, DE: 2 } },
+              { text: "狂怒（吹风机），抨击球员的斗志和跑动，激发他们的羞耻心和拼搏精神。", deltas: { PD: 0, SF: 0, HL: 1, DE: -1 } },
+              { text: "极度冷静，告诉球员比分不反映场面，只要坚持控球和既定战术，下半场绝对能逆转。", deltas: { PD: 1, SF: 1, HL: 0, DE: 0 } },
+              { text: "充满感染力的演说，弱化战术细节，强调为了胸前的队徽和远征球迷必须死战到底。", deltas: { PD: 0, SF: -1, HL: 0, DE: -2 } }
+            ]
+          },
+          {
+            id: 16, text: "在分析下周末对手的战报时，你的工作重心是？",
+            options: [
+              { text: "依赖数据模型找出对手进攻转换的网络漏洞，制定精确到每一米的切断和逼抢策略。", deltas: { PD: 0, SF: 2, HL: 1, DE: 2 } },
+              { text: "分析对方防线处理纵深长传和传中的弱点，设计极简、直接的针对性打击套路。", deltas: { PD: -2, SF: 1, HL: 0, DE: 1 } },
+              { text: "忽略对手，只专注于完善自身的传控体系（以我为主），相信用完美的控球足以压垮对手。", deltas: { PD: 2, SF: 1, HL: 1, DE: 0 } },
+              { text: "观察对手近期士气及核心球员心理，寻找可以在新闻发布会心理战中利用的弱点。", deltas: { PD: 0, SF: -1, HL: 0, DE: -2 } }
+            ]
+          },
+          {
+            id: 17, text: "对于每场比赛的5个换人名额，你通常的分配逻辑是？",
+            options: [
+              { text: "极其精准的对位换人（如60分钟换边锋、75分钟换中场），主要为了维持系统运转所需的极致体能。", deltas: { PD: 0, SF: 2, HL: 1, DE: 1 } },
+              { text: "如果战术运转完美，我甚至全场不换人或拖到最后换人；我不愿破坏场上已经建立的化学反应。", deltas: { PD: 1, SF: -1, HL: 0, DE: 0 } },
+              { text: "利用换人疯狂变阵。比如落后时直接换上两个高中锋改打三前锋，孤注一掷进行轰炸。", deltas: { PD: -1, SF: -2, HL: 0, DE: 0 } },
+              { text: "根据情绪换人。谁在场上表现出沮丧或散漫，哪怕是核心，我也会立刻用替补换下他。", deltas: { PD: 0, SF: 0, HL: 0, DE: -2 } }
+            ]
+          },
+          {
+            id: 18, text: "球队在第95分钟完成绝杀，你在场边的反应是？",
+            options: [
+              { text: "依然板着脸在小本子上记录对方在最后一次防守中的失误，赛后好做复盘。", deltas: { PD: 0, SF: 2, HL: 0, DE: 2 } },
+              { text: "疯狂沿着边线狂奔，滑跪，甚至冲进球场和球员抱作一团，点燃整座球场。", deltas: { PD: 0, SF: 0, HL: 1, DE: -2 } },
+              { text: "转过身，对挑衅了整场的客队球迷或对方主帅做出闭嘴的手势，享受复仇的快感。", deltas: { PD: -1, SF: -1, HL: 0, DE: -1 } },
+              { text: "只是整理一下西装，和助手冷静握手，转身走向球员通道，深藏功与名。", deltas: { PD: 1, SF: 1, HL: -1, DE: 1 } }
+            ]
+          },
+          {
+            id: 19, text: "在淘汰赛的加时赛中，如果获得一个前场任意球，你的指令是？",
+            options: [
+              { text: "执行演练了无数遍的复杂战术配合：假跑、挡拆、最终传给埋伏在禁区弧顶的球员远射。", deltas: { PD: 1, SF: 2, HL: 0, DE: 1 } },
+              { text: "最直接的方式：起高球砸向禁区，让所有大个子球员进去肉搏争点。", deltas: { PD: -2, SF: 0, HL: 0, DE: 0 } },
+              { text: "让绝对把握的任意球大师处理；如果没有，选择战术短传保住球权，避免被打反击。", deltas: { PD: 1, SF: -1, HL: -1, DE: 0 } },
+              { text: "全凭场上球员的即兴发挥和沟通，我作为教练在场边不再干涉这种细节。", deltas: { PD: 0, SF: -2, HL: 0, DE: -2 } }
+            ]
+          },
+          {
+            id: 20, text: "你如何看待足球场上的“玄学”或“运气”？",
+            options: [
+              { text: "一切都是概率。运气只是样本量不足，长远来看预期进球（xG）高、数据占优的球队必将获胜。", deltas: { PD: 0, SF: 1, HL: 0, DE: 2 } },
+              { text: "运气偏爱有准备的人。完美的战术执行和极致的压迫能无限逼迫对手犯错，从而“创造”运气。", deltas: { PD: 0, SF: 1, HL: 2, DE: 1 } },
+              { text: "偶然性就是这项运动的魅力。巨星在关键时刻的一脚神仙球，足以摧毁最严密的战术。", deltas: { PD: -1, SF: -2, HL: 0, DE: -1 } },
+              { text: "更衣室的精神信念才是最大的“玄学”。如果球队坚信能赢，运气就会站在我们这边。", deltas: { PD: 0, SF: 0, HL: 0, DE: -2 } }
+            ]
+          },
+          {
+            id: 21, text: "对方球队获得红牌，你11打10，你会？",
+            options: [
+              { text: "将控球网络拉得更宽（拉伸空间），耐心传导直到对方防线因为疲于奔命而撕裂。", deltas: { PD: 2, SF: 1, HL: 0, DE: 0 } },
+              { text: "撤下一名后卫换上前锋，将阵型压过半场形成围攻，利用狂轰滥炸强行破门。", deltas: { PD: -1, SF: 0, HL: 2, DE: 0 } },
+              { text: "保持阵型不变。10人球队往往爆发出惊人防守韧性，轻易压上反而容易吃反击。", deltas: { PD: -1, SF: 1, HL: -1, DE: 1 } },
+              { text: "给场上极具创造力的球员绝对的开火权，让他们利用个人能力打破僵局。", deltas: { PD: 1, SF: -2, HL: 0, DE: -1 } }
+            ]
+          },
+          {
+            id: 22, text: "对于青训球员的提拔，你的态度是？",
+            options: [
+              { text: "只要青训球员的量化数据在模拟测试中达标，我会毫不犹豫让他们顶替重金外援。", deltas: { PD: 1, SF: 1, HL: 1, DE: 2 } },
+              { text: "如果他们完美契合我的高压迫/传控体系，愿意像齿轮一样运转，我才会给他们机会。", deltas: { PD: 0, SF: 2, HL: 1, DE: 1 } },
+              { text: "我只看重球员当前即战力，青训球员必须在训练场上靠实力拼过老将，不给特殊照顾。", deltas: { PD: -1, SF: 0, HL: 0, DE: -1 } },
+              { text: "我喜欢提拔自家孩子。他们天生带有俱乐部DNA，这种忠诚感在关键战役中比佣兵更可靠。", deltas: { PD: 0, SF: -1, HL: 0, DE: -2 } }
+            ]
+          },
+          {
+            id: 23, text: "在你的体系中，中锋（Striker）的最核心价值是？",
+            options: [
+              { text: "回撤接应（伪9号），作为前场传控网络的支点，拉扯对方中卫，为边锋前插制造空间。", deltas: { PD: 2, SF: 1, HL: 0, DE: 1 } },
+              { text: "绝对的终结效率。即使全场隐身，只要能把握住那一次禁区内的机会将球打进即可。", deltas: { PD: -2, SF: -1, HL: -1, DE: 0 } },
+              { text: "第一道防线防守人。必须全场不知疲倦地逼抢对方中卫和门将，压迫数据必须拉满。", deltas: { PD: 0, SF: 1, HL: 2, DE: 1 } },
+              { text: "充当战术桥头堡（Target Man）。具备极强身体对抗，赢下高空球并为后插上队友做球。", deltas: { PD: -1, SF: 1, HL: 0, DE: 0 } }
+            ]
+          },
+          {
+            id: 24, text: "如果在欧冠决赛前夕，媒体曝光了你球队核心的负面丑闻，你会？",
+            options: [
+              { text: "全面封锁消息，严禁任何战术备战以外的讨论，强行将球队注意力拉回数据平板。", deltas: { PD: 0, SF: 1, HL: 0, DE: 2 } },
+              { text: "毫不留情将其从大名单剔除。任何破坏体系和球队纪律的行为都必须被零容忍斩断。", deltas: { PD: 0, SF: 2, HL: 0, DE: 1 } },
+              { text: "在发布会上火力全开狂怼媒体，将炮火引向自己（心理战），从而保护该球员和更衣室。", deltas: { PD: 0, SF: 0, HL: 0, DE: -2 } },
+              { text: "私下与他深谈，确认他状态。如果他渴望救赎，我依然会在决赛中信任他首发。", deltas: { PD: 0, SF: -1, HL: 0, DE: -2 } }
+            ]
+          },
+          {
+            id: 25, text: "最后，作为一名主帅，你认为足球这项运动的本质是什么？",
+            options: [
+              { text: "一场关于空间、时间和概率的精密计算。最科学的系统终将战胜狂野的天赋。", deltas: { PD: 1, SF: 2, HL: 1, DE: 2 } },
+              { text: "一场利用极致体能和压迫摧毁对手意志的战争。足球是重金属，必须让对手感到窒息。", deltas: { PD: -1, SF: 0, HL: 2, DE: 1 } },
+              { text: "一项纯粹的竞技体育，目标只有赢。过程无论是摆大巴还是华丽传控都无所谓。", deltas: { PD: -2, SF: 1, HL: -2, DE: 0 } },
+              { text: "由情感驱动的艺术。战术是死的，激发11个人爆发出超自然的力量，才是本质。", deltas: { PD: 1, SF: -2, HL: 0, DE: -2 } }
+            ]
+          }
+        ];
+
+        const MANAGERS_PRO_MAP = {
+          "PSHD": { name: "佩普·瓜迪奥拉 (Pep Guardiola)", archetype: "完美主义的战术架构师", desc: "你是极致的Juego de Posición（位置游戏）信徒。你要求球员像精密时钟的齿轮般运转，通过极其严苛的站位纪律维持极高的控球率。你的防线极其靠前，试图在对方半场通过复杂的短传网络勒死对手。你极度相信体系和数据统计，认为理性计算远胜于个人临场即兴发挥。", stats: { 控球压制: 98, 战术纪律: 95, 防线高度: 90, 数据依赖: 85 } },
+          "FSHD": { name: "罗伯托·德泽尔比 (Roberto De Zerbi)", archetype: "诱导压迫的控球狂人", desc: "你的控球并非单纯防守，而是为了将对手引诱出来，随后在后场进行极具风险的短传配合打破防线。你的前场球员拥有较高自由度进行换位，同时你极度依赖数据分析来寻找对手防守网络的薄弱环节。", stats: { 控球压制: 95, 战术纪律: 70, 防线高度: 85, 数据依赖: 90 } },
+          "PSLD": { name: "路易斯·恩里克 (Luis Enrique)", archetype: "机械化的传控布道者", desc: "你坚持高控球率，但相较于极端高位压迫，你更倾向于阵地战中通过极度严密的无球跑动和位置交换寻找机会。球员的执行力高于一切，战术布置繁琐，有时显得机械僵化。你是一个用数据和纪律堆砌控球率的主帅。", stats: { 控球压制: 92, 战术纪律: 90, 防线高度: 65, 数据依赖: 85 } },
+          "FSLD": { name: "阿尔塞纳·温格 (Arsène Wenger) [后期]", archetype: "理想主义的体系构建者", desc: "你信仰美丽流畅的传控足球，赋予前场球员极大的创造力空间和穿插自由度。尽管防线并不像现代高压那样极端靠前，但你极度迷信青训模型和数据指标，试图用一套完美优雅的技术流体系击败对手。", stats: { 控球压制: 85, 战术纪律: 60, 防线高度: 55, 数据依赖: 80 } },
+          "PSHE": { name: "米克尔·阿尔特塔 (Mikel Arteta)", archetype: "情绪驱动的战术极客", desc: "你师承瓜迪奥拉体系，讲究严密的阵型结构、高位压迫与传控。但与纯粹的数据派不同，你极其看重更衣室文化与情绪能量。你会利用画画、灯泡甚至热血演讲激发球员意志，是战术板与情绪管理的结合体。", stats: { 控球压制: 88, 战术纪律: 92, 防线高度: 85, 数据依赖: 55 } },
+          "FSHE": { name: "马塞洛·贝尔萨 (Marcelo Bielsa)", archetype: "浪漫至死的压迫狂徒", desc: "你被尊为“疯子”。你的球队永远在进攻、永远在高位压迫、满场飞奔。战术布置极其复杂，但在进攻三区又极力鼓励释放天性。你对足球近乎疯狂的热爱能深刻感染球员，让他们愿意为你付出一切。", stats: { 控球压制: 80, 战术纪律: 65, 防线高度: 98, 数据依赖: 45 } },
+          "PSLE": { name: "哈维·阿隆索 (Xabi Alonso)", archetype: "优雅务实的少帅教头", desc: "你打造了一套精密且流畅的传控体系。防守时你并不盲目追求全场高压，擅长在中场建立极其稳固的屏障。你以极高的足球智商、冷静的人格魅力统御更衣室，让球员对你的战术和管理都深信不疑。", stats: { 控球压制: 85, 战术纪律: 88, 防线高度: 60, 数据依赖: 50 } },
+          "FSLE": { name: "卡洛·安切洛蒂 (Carlo Ancelotti)", archetype: "看菜下饭的情商大师", desc: "战术的尽头是人情世故。你不排斥控球，但极度厌恶僵化战术板。你给予超级巨星最大的战术自由度，防线倾向稳固退守而非冒险压迫。你是更衣室管理大师，靠极高的情商、共情能力和绝对信任赢下一切。", stats: { 控球压制: 70, 战术纪律: 40, 防线高度: 45, 数据依赖: 30 } },
+          "DSHD": { name: "托马斯·图赫尔 (Thomas Tuchel)", archetype: "冷酷的战术解剖者", desc: "你的战术布置具有极强的针对性和纪律性。你喜欢高位压迫，但进攻端追求极简、致命的垂直打击。你高度依赖数据分析来发现对手弱点，对球员的执行要求如同机器般精确，缺乏人情味。", stats: { 控球压制: 55, 战术纪律: 95, 防线高度: 85, 数据依赖: 90 } },
+          "DFHD": { name: "拉尔夫·朗尼克 (Ralf Rangnick)", archetype: "压迫哲学的奠基教父", desc: "你是现代高压足球的奠基人之一。强调在极短时间内夺回球权，并立即向前形成直接射门。你高度重视量化数据，但在进攻端赋予前锋快速突进的自由度，反对拘泥于固定的倒脚套路。", stats: { 控球压制: 45, 战术纪律: 65, 防线高度: 95, 数据依赖: 95 } },
+          "DSLD": { name: "拉法·贝尼特斯 (Rafa Benítez)", archetype: "防反战术的精密计算器", desc: "你是防守反击大师。球队阵型极其紧凑、防线深度回撤，纪律严明令人发指。你根据对手数据录像制定针对性切断策略，进攻端高度依赖快速简单的长传/传中，摒弃一切华而不实的动作。", stats: { 控球压制: 40, 战术纪律: 98, 防线高度: 30, 数据依赖: 88 } },
+          "DFLD": { name: "大卫·莫耶斯 (David Moyes)", archetype: "传统英式防反坚守者", desc: "你坚持最纯粹的传统防反。低位密集防守，依赖数据分析优化定位球防守和进攻手段。进攻端相对简单直接（长传冲吊或边路强突），赋予前场工兵一定冲击自由度，战术朴实无华但往往能保级救火。", stats: { 控球压制: 35, 战术纪律: 60, 防线高度: 35, 数据依赖: 80 } },
+          "DSHE": { name: "迭戈·西蒙尼 (Diego Simeone)", archetype: "铁血防线的匪帅军阀", desc: "Cholismo主义的缔造者。阵型极其严密（经典442），拼抢凶狠，压迫感十足。你极少谈论复杂数据，而是通过那狂野甚至有些暴力的激情，将球队打造成一支为了你誓死冲锋的铁血军队。", stats: { 控球压制: 40, 战术纪律: 95, 防线高度: 70, 数据依赖: 40 } },
+          "DFHE": { name: "尤尔根·克洛普 (Jürgen Klopp) [早期]", archetype: "重金属足球的狂热者", desc: "你的球队如同重金属摇滚。全场疯狂的高位逼抢，一旦断球，立刻如潮水般涌向对方禁区直接打击。你将更衣室紧紧团结在一起，依靠无与伦比的精神力量和跑动摧毁对手。", stats: { 控球压制: 45, 战术纪律: 50, 防线高度: 98, 数据依赖: 45 } },
+          "DSLE": { name: "何塞·穆里尼奥 (José Mourinho)", archetype: "实用主义的心理战狂人", desc: "防守反击的终极图腾。你可以摆出最坚固的大巴，要求边锋回防到后卫线。进攻端力求两脚传球击穿防线。你是制造“我们对抗世界”情绪的大师，利用极致的心理战和个人魅力驾驭更衣室。", stats: { 控球压制: 35, 战术纪律: 95, 防线高度: 30, 数据依赖: 45 } },
+          "DFLE": { name: "利昂内尔·斯卡洛尼 (Lionel Scaloni)", archetype: "兄弟足球的实用指挥官", desc: "你抛弃僵化教条。面对强敌甘愿退守低位，进攻端极度简化，高度依赖超级巨星个人天赋和兄弟连般的默契。管理极具人情味，打造了如同家庭般坚不可摧、愿意为彼此挡子弹的更衣室氛围。", stats: { 控球压制: 50, 战术纪律: 45, 防线高度: 40, 数据依赖: 35 } }
+        };
+
+        // --- 主组件 ---
+        function App() {
+            const [started, setStarted] = useState(false);
+            const [currentQIndex, setCurrentQIndex] = useState(0);
+            const [answers, setAnswers] = useState(Array(QUESTIONS.length).fill(null));
+            const [result, setResult] = useState(null);
+
+            const handleStart = () => setStarted(true);
+
+            const handleOptionClick = (optionIndex) => {
+                const newAnswers = [...answers];
+                newAnswers[currentQIndex] = QUESTIONS[currentQIndex].options[optionIndex].deltas;
+                setAnswers(newAnswers);
+
+                if (currentQIndex < QUESTIONS.length - 1) {
+                    setCurrentQIndex(currentQIndex + 1);
+                } else {
+                    calculateResult(newAnswers);
+                }
+            };
+
+            const handlePrevious = () => {
+                if (currentQIndex > 0) setCurrentQIndex(currentQIndex - 1);
+            };
+
+            const calculateResult = (finalAnswers) => {
+                let PD = 0, SF = 0, HL = 0, DE = 0;
+                
+                finalAnswers.forEach(delta => {
+                    if(delta) {
+                        PD += delta.PD; SF += delta.SF; HL += delta.HL; DE += delta.DE;
+                    }
+                });
+
+                const valP_D = PD >= 0 ? "P" : "D";
+                const valS_F = SF >= 0 ? "S" : "F";
+                const valH_L = HL >= 0 ? "H" : "L";
+                const valD_E = DE >= 0 ? "D" : "E";
+
+                const profileCode = `${valP_D}${valS_F}${valH_L}${valD_E}`;
+                setResult({ code: profileCode, ...MANAGERS_PRO_MAP[profileCode] });
+            };
+
+            const handleRestart = () => {
+                setStarted(false);
+                setCurrentQIndex(0);
+                setAnswers(Array(QUESTIONS.length).fill(null));
+                setResult(null);
+            };
+
+            const ProgressBar = ({ label, value }) => (
+                <div className="flex flex-col mb-5">
+                    <div className="flex justify-between text-xs text-slate-400 mb-1.5 font-mono uppercase tracking-widest">
+                        <span>{label}</span>
+                        <span className="text-emerald-400 font-bold">{value}/100</span>
+                    </div>
+                    <div className="w-full bg-[#0f172a] h-2 rounded-full overflow-hidden border border-[#334155]">
+                        <div 
+                            className="bg-emerald-500 h-full transition-all duration-[1500ms] ease-out relative" 
+                            style={{ width: `${value}%` }}
+                        >
+                            <div className="absolute top-0 right-0 bottom-0 w-6 bg-white/30 blur-sm"></div>
+                        </div>
+                    </div>
+                </div>
+            );
+
+            return (
+                <div className="min-h-screen flex flex-col items-center justify-center p-4">
+                    <div className="max-w-[1000px] w-full bg-[#0f172a] rounded-xl shadow-2xl overflow-hidden border border-[#1e293b] flex flex-col min-h-[85vh]">
+                        
+                        {/* 头部状态栏 */}
+                        <div className="bg-[#020617] h-14 flex items-center px-4 md:px-6 border-b border-[#1e293b] justify-between">
+                            <div className="flex items-center space-x-3">
+                                <div className="flex space-x-2">
+                                    <div className="w-3 h-3 rounded-full bg-red-500/80"></div>
+                                    <div className="w-3 h-3 rounded-full bg-yellow-500/80"></div>
+                                    <div className="w-3 h-3 rounded-full bg-emerald-500/80"></div>
+                                </div>
+                                <span className="ml-4 font-mono text-xs text-slate-500 uppercase tracking-[0.2em] hidden sm:inline-block">
+                                    FM-PRO TACTICAL PROFILER
+                                </span>
+                            </div>
+                            <div className="font-mono text-xs text-emerald-500 flex items-center space-x-2">
+                                <span className="relative flex h-2 w-2">
+                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                                </span>
+                                <span>SYSTEM_ONLINE</span>
+                            </div>
+                        </div>
+
+                        <div className="flex-1 flex flex-col md:flex-row h-full">
+                            
+                            {/* 左侧信息栏 (大屏幕显示) */}
+                            <div className="w-[280px] bg-[#0b1121] border-r border-[#1e293b] p-6 hidden md:flex md:flex-col justify-between">
+                                <div className="space-y-8">
+                                    <div>
+                                        <h3 className="text-[10px] font-mono text-slate-500 uppercase tracking-[0.2em] mb-4 border-b border-slate-800 pb-2">Active Matrices</h3>
+                                        <ul className="space-y-4 font-mono text-xs text-slate-400">
+                                            <li className="flex flex-col space-y-1">
+                                                <div className="flex justify-between text-slate-300"><span>[P/D]</span> <span>Possession / Direct</span></div>
+                                                <div className="text-[10px] text-slate-600">控球压制率 vs 垂直打击频率</div>
+                                            </li>
+                                            <li className="flex flex-col space-y-1">
+                                                <div className="flex justify-between text-slate-300"><span>[S/F]</span> <span>Structured / Fluid</span></div>
+                                                <div className="text-[10px] text-slate-600">阵型纪律约束 vs 自由换位许可</div>
+                                            </li>
+                                            <li className="flex flex-col space-y-1">
+                                                <div className="flex justify-between text-slate-300"><span>[H/L]</span> <span>High / Low Block</span></div>
+                                                <div className="text-[10px] text-slate-600">高位压迫反抢 vs 低位密集退守</div>
+                                            </li>
+                                            <li className="flex flex-col space-y-1">
+                                                <div className="flex justify-between text-slate-300"><span>[D/E]</span> <span>Data / Empathy</span></div>
+                                                <div className="text-[10px] text-slate-600">量化数据驱动 vs 情绪人治管理</div>
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* 主内容区 */}
+                            <div className="flex-1 p-6 md:p-12 relative overflow-y-auto bg-grid text-slate-300 flex flex-col">
+                                <div className="relative z-10 w-full max-w-2xl mx-auto flex-1 flex flex-col justify-center">
+                                    
+                                    {/* --- 欢迎界面 --- */}
+                                    {!started && !result && (
+                                        <div className="text-center space-y-8 animate-fade-in my-auto">
+                                            <h1 className="text-4xl md:text-5xl font-bold text-white tracking-tight mb-2">
+                                                战术底层模型重构
+                                            </h1>
+                                            <p className="text-emerald-500 font-mono text-sm tracking-[0.3em] uppercase mb-8">
+                                                Tactical Deep-Dive Analysis
+                                            </p>
+                                            
+                                            <div className="text-slate-400 leading-relaxed text-sm md:text-base font-mono text-left bg-[#1e293b]/40 p-6 rounded-lg border border-[#1e293b] shadow-inner mb-8">
+                                                <p className="mb-2 text-emerald-400">&gt; 初始化测试矩阵... [OK]</p>
+                                                <p className="mb-2 text-emerald-400">&gt; 载入 25 个微观执教情境... [OK]</p>
+                                                <p className="text-slate-500 mt-4 text-xs leading-relaxed border-t border-slate-700 pt-4">
+                                                    本系统将通过分析您在：边卫内收、逼抢触发、换人模型、更衣室冲突等维度的决策，精确计算您的底层战术DNA，并匹配足球史上最精确的 16 种顶级教头原型。
+                                                </p>
+                                            </div>
+                                            
+                                            <button 
+                                                onClick={handleStart}
+                                                className="bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-400 font-mono font-bold text-sm py-4 px-12 rounded transition-all uppercase tracking-[0.2em] border border-emerald-500/50 hover:border-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.15)]"
+                                            >
+                                                开始提取数据模型
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    {/* --- 答题界面 --- */}
+                                    {started && !result && (
+                                        <div className="animate-fade-in flex flex-col h-full justify-between py-4">
+                                            <div>
+                                                <div className="flex justify-between items-end mb-8 border-b border-[#1e293b] pb-3">
+                                                    <span className="font-mono text-xs text-emerald-500 uppercase tracking-widest bg-emerald-950/50 px-3 py-1 rounded">
+                                                        Scenario [ {String(currentQIndex + 1).padStart(2, '0')} / {QUESTIONS.length} ]
+                                                    </span>
+                                                    <span className="font-mono text-[10px] text-slate-500">
+                                                        {Math.round(((currentQIndex + 1) / QUESTIONS.length) * 100)}% PROCESSED
+                                                    </span>
+                                                </div>
+
+                                                <h2 className="text-xl md:text-2xl font-medium text-white leading-relaxed mb-8 min-h-[5rem]">
+                                                    {QUESTIONS[currentQIndex].text}
+                                                </h2>
+
+                                                <div className="space-y-4">
+                                                    {QUESTIONS[currentQIndex].options.map((option, idx) => (
+                                                        <button
+                                                            key={idx}
+                                                            onClick={() => handleOptionClick(idx)}
+                                                            className="w-full text-left bg-[#0b1121]/80 hover:bg-[#1e293b] border border-[#1e293b] hover:border-emerald-500/60 p-5 rounded-lg transition-all duration-200 text-sm md:text-base text-slate-300 flex items-start group shadow-sm"
+                                                        >
+                                                            <span className="inline-block w-10 font-mono font-bold text-slate-600 group-hover:text-emerald-500 transition-colors mt-0.5">
+                                                                {String(idx + 1).padStart(2, '0')}.
+                                                            </span>
+                                                            <span className="flex-1 leading-relaxed">{option.text}</span>
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            <div className="mt-10 pt-4 flex justify-start">
+                                                <button 
+                                                    onClick={handlePrevious}
+                                                    disabled={currentQIndex === 0}
+                                                    className={`text-[11px] px-6 py-3 rounded font-mono uppercase tracking-[0.2em] transition-all ${currentQIndex === 0 ? 'text-slate-700 cursor-not-allowed opacity-50' : 'text-slate-400 hover:text-white bg-[#1e293b]/50 hover:bg-[#1e293b] border border-[#1e293b]'}`}
+                                                >
+                                                    &lt; 回退上一步
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* --- 结果界面 --- */}
+                                    {result && (
+                                        <div className="animate-fade-in py-6">
+                                            
+                                            <div className="mb-10 border-b border-[#1e293b] pb-6">
+                                                <div className="flex items-center space-x-3 mb-4">
+                                                    <div className="h-px w-10 bg-emerald-500"></div>
+                                                    <span className="text-emerald-500 font-mono text-[11px] uppercase tracking-[0.3em]">
+                                                        Analysis Complete
+                                                    </span>
+                                                </div>
+                                                
+                                                <h2 className="text-4xl md:text-5xl font-bold text-white mb-4 tracking-tight">
+                                                    {result.name}
+                                                </h2>
+                                                
+                                                <div className="flex flex-wrap items-center gap-4 mt-2">
+                                                    <span className="bg-emerald-950 text-emerald-400 px-4 py-2 rounded text-sm font-mono border border-emerald-800 tracking-widest shadow-inner">
+                                                        MODEL: {result.code}
+                                                    </span>
+                                                    <span className="text-slate-200 text-base font-medium tracking-wide bg-[#1e293b] px-4 py-2 rounded border border-slate-700">
+                                                        {result.archetype}
+                                                    </span>
+                                                </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 lg:grid-cols-5 gap-10">
+                                                {/* 左列：文字描述 */}
+                                                <div className="lg:col-span-3">
+                                                    <h3 className="font-mono text-[11px] text-slate-500 uppercase tracking-widest mb-4 flex items-center">
+                                                        <span className="mr-2 text-emerald-500">■</span> Executive Summary
+                                                    </h3>
+                                                    <div className="text-slate-300 text-base leading-loose bg-[#0b1121] p-6 md:p-8 rounded-xl border border-[#1e293b] shadow-inner text-justify">
+                                                        {result.desc}
+                                                    </div>
+                                                </div>
+
+                                                {/* 右列：数据条 */}
+                                                <div className="lg:col-span-2">
+                                                    <h3 className="font-mono text-[11px] text-slate-500 uppercase tracking-widest mb-4 flex items-center">
+                                                        <span className="mr-2 text-emerald-500">■</span> Data Attributes
+                                                    </h3>
+                                                    <div className="bg-[#0b1121] p-6 md:p-8 rounded-xl border border-[#1e293b] shadow-inner">
+                                                        <ProgressBar label="Possession / 控球压制" value={result.stats.控球压制} />
+                                                        <ProgressBar label="Discipline / 战术纪律" value={result.stats.战术纪律} />
+                                                        <ProgressBar label="Line Height / 防线高度" value={result.stats.防线高度} />
+                                                        <ProgressBar label="Data / 数据迷信" value={result.stats.数据依赖} />
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <div className="mt-14 pt-8 border-t border-[#1e293b] text-center md:text-right">
+                                                <button 
+                                                    onClick={handleRestart}
+                                                    className="bg-transparent hover:bg-slate-800 text-slate-400 hover:text-white font-mono text-[11px] py-3 px-8 rounded transition-colors uppercase tracking-[0.2em] border border-slate-700 hover:border-slate-500"
+                                                >
+                                                    Purge Data & Restart
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
